@@ -56,6 +56,20 @@ with a 30-second channel cooldown. New members receive a welcome in the system c
 Outgoing messages suppress user, role, and everyone pings. Quote saving, quote playback,
 and picking have 5-second per-user cooldowns. Errors are logged to the console.
 
+## OfflineMMO server commands
+
+`/mmo` controls the OfflineMMO game server on the same PC. It only exists when `Start-Server.bat` is in
+`C:\OfflineMMO_Server` (or `OFFLINEMMO_DIR`) when Compabot starts. Everyone can use `/mmo status`; the rest is for
+`SERVER_ADMIN_IDS`. The alerts, schedule and automatic updates below don't cover it.
+
+| Command | Behavior |
+| --- | --- |
+| `/mmo status` | Whether the server is on, how many are playing (from the server log), the last character backup, and the download link. |
+| `/mmo start` | Start `Start-Server.bat`, which also starts the server again after a crash, and wait until it is ready. |
+| `/mmo stop` | Close the server and back up the characters. Refused while anyone is online, or when that can't be read; `force:True` stops it anyway. |
+| `/mmo restart` | Stop, back up and start again. Refused while anyone is online, or when that can't be read. |
+| `/mmo backup` | Zip the characters into `C:\OfflineMMO_Backups\characters`. Works while the server is running. |
+
 ## Icarus server commands
 
 `/server` runs the PowerShell scripts installed with the Icarus server, so Compabot must run
@@ -395,6 +409,7 @@ bot/
     auto_update.py           scheduled game (and mod) updates
     patch_notes.py           gameplay changes from the Steam patch notes
     active_hours.py          scheduled start and stop
+  offline_mmo/               /mmo commands and the script behind them
   games/                     one folder per game; __init__.py lists them
     icarus/
       __init__.py            the Icarus profile

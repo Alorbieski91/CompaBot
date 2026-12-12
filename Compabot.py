@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 from bot.features import install_features
 from bot.games import ENSHROUDED, GAMES, ICARUS, PALWORLD, VALHEIM
+from bot.offline_mmo.server import DEFAULT_DIR as DEFAULT_MMO_DIR, MMOServer, install_mmo_commands
 from bot.servers.active_hours import ActiveHours, parse_time
 from bot.servers.auto_update import FIRST_CHECK, STAGGER, AutoUpdater
 from bot.servers.commands import install_server_commands
@@ -26,7 +27,7 @@ class CompaBot(commands.Bot):
     def __init__(self, guild_id=None, server_admins=(), scripts_dir=DEFAULT_SCRIPTS_DIR,
                  update_hours=0, update_channel_id=None, alert_channel_id=None, active_hours=None,
                  valheim_scripts_dir=None, scheduled_games=None, palworld_scripts_dir=None,
-                 enshrouded_scripts_dir=None):
+                 enshrouded_scripts_dir=None, mmo_dir=DEFAULT_MMO_DIR):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.members = True
@@ -44,6 +45,7 @@ class CompaBot(commands.Bot):
                         VALHEIM.key: ServerControl(server_admins, valheim_scripts_dir, game=VALHEIM),
                         PALWORLD.key: ServerControl(server_admins, palworld_scripts_dir, game=PALWORLD),
                         ENSHROUDED.key: ServerControl(server_admins, enshrouded_scripts_dir, game=ENSHROUDED)}
+        self.mmo = MMOServer(server_admins, mmo_dir)  # has its own /mmo commands and no background jobs
         self.update_channel_id = update_channel_id
         self.update_hours = update_hours
         self.updaters = {}  # game key -> AutoUpdater, filled in by install_updates
@@ -63,6 +65,8 @@ class CompaBot(commands.Bot):
         self.store = Store(BASE / 'data' / 'compabot.sqlite3')
         install_features(self)
         install_server_commands(self, self.servers)
+        if self.mmo.installed:
+            install_mmo_commands(self, self.mmo)
         if self.server.windows:
             self.auto_backup.start()
             self.install_alerts()
@@ -217,9 +221,9 @@ class CompaBot(commands.Bot):
 
 def create_bot(guild_id=None, server_admins=(), scripts_dir=DEFAULT_SCRIPTS_DIR, update_hours=0, update_channel_id=None,
                alert_channel_id=None, active_hours=None, valheim_scripts_dir=None, scheduled_games=None,
-               palworld_scripts_dir=None, enshrouded_scripts_dir=None):
+               palworld_scripts_dir=None, enshrouded_scripts_dir=None, mmo_dir=DEFAULT_MMO_DIR):
     bot = CompaBot(guild_id, server_admins, scripts_dir, update_hours, update_channel_id, alert_channel_id, active_hours,
-                   valheim_scripts_dir, scheduled_games, palworld_scripts_dir, enshrouded_scripts_dir)
+                   valheim_scripts_dir, scheduled_games, palworld_scripts_dir, enshrouded_scripts_dir, mmo_dir)
 
     @bot.hybrid_command(description='Have Compabot repeat a message (Manage Messages required).')
     @commands.guild_only()
@@ -288,4 +292,5 @@ if __name__ == '__main__':
                update_hours, int(raw_channel) if raw_channel else None,
                int(raw_alerts) if raw_alerts else None,
                (times['SERVER_START_TIME'], times['SERVER_STOP_TIME'], zone), valheim_scripts_dir,
-               scheduled_games, palworld_scripts_dir, enshrouded_scripts_dir).run(token, log_handler=None)
+               scheduled_games, palworld_scripts_dir, enshrouded_scripts_dir,
+               os.getenv('OFFLINEMMO_DIR', '').strip() or DEFAULT_MMO_DIR).run(token, log_handler=None)
