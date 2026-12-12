@@ -10,7 +10,8 @@ from pathlib import Path
 import discord
 from discord import app_commands
 
-from bot.icarus.server_control import ServerError, fit, report, run_process, tail
+from ..servers.control import fit, report, run_process, tail
+from ..servers.profile import ServerError
 
 log = logging.getLogger('compabot.mmo')
 
@@ -82,21 +83,24 @@ class MMOServer:
         except (IndexError, ValueError):
             raise ServerError(f'Status check failed:\n{tail(output)}') from None
         if state['running']:
-            state['players'] = count_players(self.current_log(state['started']))
+            text = self.current_log(state['started'])
+            state['players'] = None if text is None else count_players(text)  # None: can't tell
         backups = list(self.backups.glob('Characters-*.zip'))
         state['backup'] = int(max(p.stat().st_mtime for p in backups)) if backups else None
         return state
 
     def current_log(self, started):
-        """The server log text, or '' if it is missing or left over from an earlier run."""
+        """The server log text, or None if it is missing or left over from an earlier run."""
         path = self.root / 'OfflineMMO' / 'Saved' / 'Logs' / 'OfflineMMO.log'
         try:
-            return '' if path.stat().st_mtime < started else path.read_bytes().decode('utf-8', 'replace')
+            return None if path.stat().st_mtime < started else path.read_bytes().decode('utf-8', 'replace')
         except OSError:
-            return ''
+            return None
 
     async def refuse_if_playing(self, what):
         state = await self.status()
+        if state['running'] and state['players'] is None:
+            raise ServerError(f"I can't tell whether anyone is playing, so I did not {what} the OfflineMMO server.")
         if state['running'] and state['players']:
             raise ServerError(f'{online(state["players"])}, so I did not {what} the OfflineMMO server.')
 
@@ -135,7 +139,7 @@ def describe(state):
         lines = ['**OfflineMMO** is offline.' + (' It is being started again.' if state['loop'] else '')]
     else:
         ready = 'ready for players' if state['ready'] else 'still loading'
-        lines = [f"**OfflineMMO** is online since <t:{state['started']}:R> ({ready}).", f"{online(state['players'])}."]
+        lines = [f"**OfflineMMO** is online since <t:{state['started']}:R> ({ready}).", f"{online(state['players'])}." if state['players'] is not None else "I can't tell how many are playing."]
     if state['backup']:
         lines.append(f"Last character backup: <t:{state['backup']}:R>.")
     lines.append(f'Newest version of the game: <{DOWNLOAD}>')

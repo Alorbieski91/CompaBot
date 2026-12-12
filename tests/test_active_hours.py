@@ -2,9 +2,10 @@ import datetime
 import unittest
 from zoneinfo import ZoneInfo
 
-from bot.icarus.active_hours import ActiveHours, clock_time, parse_time
-from bot.icarus.server_control import ServerError
-from bot.icarus.steam_query import Info
+from bot.games import ICARUS, VALHEIM
+from bot.servers.active_hours import ActiveHours, clock_time, parse_time
+from bot.servers.control import ServerControl, ServerError
+from bot.servers.steam_query import Info
 
 CHICAGO = ZoneInfo('America/Chicago')
 
@@ -14,7 +15,11 @@ def at(*args):
 
 
 class FakeControl:
-    def __init__(self, running=False, players=0):
+    game = ICARUS
+    slash = ServerControl.slash
+
+    def __init__(self, running=False, players=0, known=True):
+        self.known = known
         self.name = 'CompaWorld'
         self.running = running
         self.players = players
@@ -32,7 +37,7 @@ class FakeControl:
     async def status(self):
         if not self.running:
             return {'running': False}
-        return {'running': True, 'started': 1000, 'players': Info(self.players, 2)}
+        return {'running': True, 'started': 1000, 'players': Info(self.players, 2, known=self.known)}
 
     async def run_action(self, action, window=None):
         if self.busy:
@@ -78,7 +83,7 @@ class ActiveHoursTests(unittest.IsolatedAsyncioTestCase):
         await hours.check()
         await hours.check()
         self.assertEqual(control.ran, ['stop'])
-        self.assertEqual(self.posts, ['**CompaWorld** was shut down at 8:00 PM because nobody was online. It starts again at 6:00 AM.'])
+        self.assertEqual(self.posts, ['**CompaWorld** (Icarus) was shut down at 8:00 PM because nobody was online. It starts again at 6:00 AM.'])
 
     async def test_evening_leaves_players_alone(self):
         control = FakeControl(running=True, players=1)
@@ -90,12 +95,24 @@ class ActiveHoursTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(control.ran, [])
         self.assertEqual(self.posts, [])
 
+    async def test_a_server_that_is_not_answering_is_left_running(self):
+        control = FakeControl(running=True, known=False)  # nobody can say who is on
+        hours = self.make(control, at(2026, 10, 5, 20, 0))
+        await hours.check()
+        self.assertEqual(control.ran, [])
+        self.assertEqual(len(self.posts), 1)
+        self.assertIn("it isn't answering and I can't tell whether anyone is on, so I left it running", self.posts[0])
+        self.now = at(2026, 10, 6, 6, 0)
+        await hours.check()
+        self.assertEqual(control.ran, [])
+        self.assertEqual(len(self.posts), 1)
+
     async def test_morning_starts_a_stopped_server(self):
         control = FakeControl()
         hours = self.make(control, at(2026, 10, 6, 6, 0))
         await hours.check()
         self.assertEqual(control.ran, ['start'])
-        self.assertEqual(self.posts, ['**CompaWorld** was started at 6:00 AM for the day and is ready for players.'])
+        self.assertEqual(self.posts, ['**CompaWorld** (Icarus) was started at 6:00 AM for the day and is ready for players.'])
 
     async def test_morning_restarts_an_empty_running_server(self):
         control = FakeControl(running=True)
@@ -143,7 +160,7 @@ class ActiveHoursTests(unittest.IsolatedAsyncioTestCase):
         await hours.check()
         self.assertEqual(control.ran, ['start', 'start'])
         self.assertTrue(control.running)
-        self.assertEqual(self.posts, ['**CompaWorld** was started at 6:00 AM for the day and is ready for players. '
+        self.assertEqual(self.posts, ['**CompaWorld** (Icarus) was started at 6:00 AM for the day and is ready for players. '
                                       'It closed while loading the first time, so I started it again.'])
 
     async def test_reports_a_server_that_keeps_closing(self):
@@ -175,6 +192,19 @@ class ActiveHoursTests(unittest.IsolatedAsyncioTestCase):
         self.now = datetime.datetime(2026, 12, 1, 12, 0, tzinfo=datetime.timezone.utc).timestamp()
         await hours.check()
         self.assertEqual(control.ran, ['start'])
+
+    async def test_valheim_follows_the_same_schedule(self):
+        control = FakeControl(running=True)
+        control.game, control.name = VALHEIM, 'CompaValheim'
+        hours = self.make(control, at(2026, 10, 5, 20, 0))
+        await hours.check()
+        self.assertEqual(control.ran, ['stop'])
+        self.assertEqual(self.posts, ['**CompaValheim** was shut down at 8:00 PM because nobody was online. '
+                                      'It starts again at 6:00 AM.'])
+        self.now = at(2026, 10, 6, 6, 0)
+        await hours.check()
+        self.assertEqual(control.ran, ['stop', 'start'])
+        self.assertEqual(self.posts[1], '**CompaValheim** was started at 6:00 AM for the day and is ready for players.')
 
     async def test_off_turns_a_rule_off(self):
         control = FakeControl(running=True)

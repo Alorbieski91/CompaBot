@@ -13,6 +13,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
+from ...servers.profile import ModError
+
 log = logging.getLogger('compabot.mods')
 
 MODINFO_URL = 'https://raw.githubusercontent.com/laanp/Icarus_Mods_Separated/main/modinfo.json'
@@ -21,10 +23,6 @@ README_REV = re.compile(r'Rev\.\s*(?P<rev>\d+(?:\.\d+){3})\s*\(Week:\s*(?P<week>
 # UE4 .pak files end with a footer holding this magic number.
 PAK_MAGIC = bytes.fromhex('e1126f5a')
 OLD_COPIES = 5
-
-
-class ModError(Exception):
-    pass
 
 
 def fetch(url, timeout=60):
@@ -166,7 +164,13 @@ class ModUpdater:
                 continue
             if (new_week, new_fix) > (week, fix):
                 target = self.mods_dir / latest.group(0)
-                self.download(pak_url, target)
+                try:
+                    self.download(pak_url, target)
+                except (ModError, OSError) as error:
+                    # One mod's failed download doesn't stop the others; the old file stays in place.
+                    log.warning('Mod update failed for %s: %s', name, error)
+                    lines.append(f'Mod update failed: {name}: {error}')
+                    continue
                 if target != path:
                     self.retire(path)
                 lines.append(f'{name}: updated w{week} v{fix} to w{new_week} v{new_fix} (old file kept in backups\\mods).')

@@ -60,14 +60,14 @@ and picking have 5-second per-user cooldowns. Errors are logged to the console.
 
 `/mmo` controls the OfflineMMO game server on the same PC. It only exists when `Start-Server.bat` is in
 `C:\OfflineMMO_Server` (or `OFFLINEMMO_DIR`) when Compabot starts. Everyone can use `/mmo status`; the rest is for
-`SERVER_ADMIN_IDS`.
+`SERVER_ADMIN_IDS`. The alerts, schedule and automatic updates below don't cover it.
 
 | Command | Behavior |
 | --- | --- |
 | `/mmo status` | Whether the server is on, how many are playing (from the server log), the last character backup, and the download link. |
 | `/mmo start` | Start `Start-Server.bat`, which also starts the server again after a crash, and wait until it is ready. |
-| `/mmo stop` | Close the server and back up the characters. Refused while anyone is online; `force:True` stops it anyway. |
-| `/mmo restart` | Stop, back up and start again. Refused while anyone is online. |
+| `/mmo stop` | Close the server and back up the characters. Refused while anyone is online, or when that can't be read; `force:True` stops it anyway. |
+| `/mmo restart` | Stop, back up and start again. Refused while anyone is online, or when that can't be read. |
 | `/mmo backup` | Zip the characters into `C:\OfflineMMO_Backups\characters`. Works while the server is running. |
 
 ## Icarus server commands
@@ -78,6 +78,43 @@ the stop script needs the server's console window). Set `SERVER_ADMIN_IDS` in `.
 Discord user IDs allowed to use it, separated by commas (Developer Mode > right-click a
 user > Copy User ID). Everyone else is refused. If the scripts are not in
 `C:\IcarusServer\scripts`, set `ICARUS_SCRIPTS_DIR`.
+
+Every `/server` command takes an optional `game:` option that picks which game server it acts on:
+Icarus, Valheim, Palworld or Enshrouded. Leaving it empty means Icarus. Each game's facts (folders, scripts, process
+name, ports, and which extras it has) are in one profile in that game's folder under `bot/games/`.
+`mods`, `ores` and `start world:` are Icarus extras and are refused for the other games.
+
+`game:Valheim` runs the scripts in `C:\ValheimServer\scripts` (set `VALHEIM_SCRIPTS_DIR` if they
+are elsewhere) and reads `ServerName` and `GamePort` from their `config.psd1`. `status`, `start`,
+`stop`, `restart`, `backup` and `update` work as described below for Icarus, except that the server
+counts as ready once `logs\valheim_server.log` says `Game server connected`, players are counted on
+the Steam query port 2457 (or from who the log says has connected), and `update` has no mods to
+refresh. Down and crash alerts and automatic updates (below) look after Valheim too, and so can the
+scheduled start and stop (turned off for Valheim until you set `VALHEIM_ACTIVE_HOURS=on`). Automatic
+backups cover Valheim too, zipping `data` into `backups\Valheim-*.zip` whenever its world in
+`data\worlds_local` has changed while the server is off.
+
+`game:Palworld` runs the scripts in `C:\PalworldServer\scripts` (set `PALWORLD_SCRIPTS_DIR` if they
+are elsewhere) and reads `ServerName`, `GamePort`, `MaxPlayers`, `RestApiPort` and `AdminPassword`
+from their `config.psd1`. Palworld writes no log file, so Compabot asks its REST API on this PC
+(`http://127.0.0.1:8212/v1/api/players`, signed in as `admin` with `AdminPassword`) instead: the
+server counts as ready once the API answers, and the API's player list gives the count and names.
+The start script turns the API on, and the stop script uses it to save and shut down. Alerts,
+automatic updates and automatic backups (zipping `server\Pal\Saved\SaveGames` and `Config` into
+`backups\Palworld-*.zip`) cover Palworld too, and the scheduled start and stop is off for it until
+you set `PALWORLD_ACTIVE_HOURS=on`. Crash reports are read from `server\Pal\Saved\Crashes`.
+Compabot can't tell a frozen Palworld server from one that is still loading, so a hang is not alerted.
+
+`game:Enshrouded` runs the scripts in `C:\EnshroudedServer\scripts` (set `ENSHROUDED_SCRIPTS_DIR` if
+they are elsewhere) and reads `ServerName`, `QueryPort` and `MaxPlayers` from their `config.psd1`.
+Enshrouded uses one UDP port, 15637, for joining and the server list, so that is the port
+`/server status` shows and the one players are counted on (or, if it doesn't answer, from who
+`server\logs\enshrouded_server.log` says has logged in). The server counts as ready once its log
+says `[Session] 'HostOnline' (up)!`, and the stop script saves it with Ctrl+C. Alerts, automatic
+updates and automatic backups (zipping `server\savegame` and `enshrouded_server.json` into
+`backups\Enshrouded-*.zip`) cover Enshrouded too, and the scheduled start and stop is off for it
+until you set `ENSHROUDED_ACTIVE_HOURS=on`. Enshrouded writes no crash reports, so a crash is posted
+as the server going down.
 
 | Command | Behavior |
 | --- | --- |
@@ -91,17 +128,56 @@ user > Copy User ID). Everyone else is refused. If the scripts are not in
 | `/server mods` | Update the mods only. The server must be stopped first. |
 | `/server ores world:NAME ore:NAME file:UPLOAD` | Post a map picture of the deep ore deposits and oil wells (`ore:Oil` for just the wells) in a saved world, with each deposit marked by an ore code (Ti, Pt, Au...) on the A1 (top left) to P16 (bottom right) grid, plus counts per ore. It also attaches the full list by grid square and the world's save, which can be dropped on the [ore map site](https://faysm.github.io/IcarusOreDeposit/) for a map you can filter and zoom. Compabot ships no map artwork: put a square top-down image named after the map (`Olympus.jpg`, `Elysium.png`, `Styx.webp`, `Prometheus.jpg`) in `data\maps` and the deposits are drawn over it; otherwise they are drawn on a plain grid. `world` defaults to the one the server loads; `ore` lists where just that ore is. Works while the server is running. `file:` reads a prospect .json uploaded from your own PC (`%LOCALAPPDATA%\Icarus\Saved\PlayerData\<Steam ID>\Prospects`) instead of a server world. |
 
+**Who counts as online.** Compabot asks the server's Steam query port (or Palworld's REST API) and
+also reads the server log. A count above zero is taken as it is; a zero is checked against the
+log, because a server can answer 0 while people are playing. If nothing answers and there is no
+log to read, the count is unknown, `/server status` says so, and everything that must not
+interrupt players (`/server stop` without `force:True`, `/server restart`, the schedule,
+auto-updates and a settings restart) leaves the server running.
+
 Backups only run while the server is off, because the running server keeps its save and log
 files open. `/server stop`, `/server start`, `/server update`, and the scheduled stops and restarts
 already back up with the server off. Every five minutes Compabot also checks whether the server
 is off and the world has changed since the newest backup (for example after a crash, or after the
-server was closed outside Compabot), and backs it up if so. `/server backup` refuses while the
+server was closed outside Compabot), and backs it up if so. It does this for each game whose
+scripts folder is on the PC, using that game's own backup script. `/server backup` refuses while the
 server is running. A failed backup is retried at the next check and written to the bot log. The
 backup script still deletes backups older than 14 days.
 
 Only one start, stop, backup, update, or mod update runs at a time. Results are posted in the channel
 with the script's output. If a script takes longer than 14 minutes, Compabot says it is
 still running and lets it finish; use `/server status` to check on it.
+
+### Palworld settings
+
+`/server settings` changes Palworld's gameplay settings in
+`server\Pal\Saved\Config\WindowsServer\PalWorldSettings.ini` (the `OptionSettings=(...)` line). Every
+subcommand starts with a required `game:` option, which only offers games with settings (just Palworld
+for now). Pick it first: `setting:` then only lists that game's settings.
+
+| Command | Behavior |
+| --- | --- |
+| `/server settings set game: setting: value: restart:False` | Change one setting. `setting:` autocompletes with a plain-English label and the current value. `value:` offers True/False or the options, or hints and the allowed range for a number; anything outside the range is refused. |
+| `/server settings show game: setting:` | One setting's file value, default, range, any waiting change, and what the running server uses. Empty: every setting changed from its default, and what is waiting. |
+| `/server settings pending game:` | The changes waiting for the next start. |
+| `/server settings cancel game: setting:` | Drop one waiting change, or all of them. |
+| `/server settings undo game:` | Put back the settings file from before the last change. Only while the server is off. |
+
+Palworld only reads the file when it starts, and can write its own values back when it shuts down,
+so Compabot only writes the file while the server is off:
+
+- Server off: the file is backed up to `backups\settings\` (the last 30 are kept) and written now.
+- Server on: the change waits in `settings\pending.json`. It is written just before any start through
+  Compabot (commands, the schedule, auto-updates), or within a minute after the server stops some
+  other way. With `restart:True`, Compabot restarts the server to apply it, straight away if nobody
+  is on, otherwise as soon as the last player leaves. It never restarts with players on.
+- Once the server is back up, Compabot checks the REST API (`/v1/api/settings`) and posts the changes
+  now in effect to `ALERT_CHANNEL_ID`, or a warning if the server ignored one.
+
+Every change is logged with who made it in `settings\history.jsonl`. Passwords, ports, the REST API
+and RCON, and what `config.psd1` sets on every start (server name, description, max players) are
+never offered. A `WorldOption.sav` in the world folder would override the file, so changes are
+refused while one exists. The list of settings and their ranges is in `bot/games/palworld/settings.py`.
 
 ### Down and crash alerts
 
@@ -115,6 +191,11 @@ gets no answer. It posts in that channel when:
 - the server closes without a crash report, for example when it is closed on the PC;
 - the server is still running but has stopped answering, which usually means it is frozen;
 - the server is back and ready for players, with the player count.
+
+Valheim is watched the same way, on its query port 2457, once its scripts folder exists on the PC.
+Valheim writes no crash reports, so a Valheim crash is posted as the server going down. Each alert
+names the server and, when the name does not already say it, the game, for example
+`**CompaWorld** (Icarus) went down` or `**CompaValheim** is back online`.
 
 A change has to be seen on two checks in a row before it is posted, so alerts arrive one to two
 minutes after the fact. `/server stop` is not announced as an outage, and nothing is posted
@@ -178,6 +259,12 @@ week waits for that game update, which brings it in with one restart. If a mod u
 Compabot starts the server again and does not retry that same release on its own; run
 `/server mods` to try again. Remember that your own game client needs the new mod file too.
 
+Valheim gets the same check, on the same schedule, once its scripts folder exists on the PC. It
+asks its own SteamCMD (`C:\ValheimServer\steamcmd`) about Steam app 896660, compares the answer with
+`server\steamapps\appmanifest_896660.acf`, counts players the way `/server status game:Valheim`
+does, and runs `Update-ValheimServer.ps1`. Valheim has no mods to update. Each game's messages
+name the game, for example "A Valheim update is out".
+
 Set `AUTO_UPDATE_CHANNEL_ID` in `.env` to a channel ID (Developer Mode > right-click the
 channel > Copy Channel ID) to have Compabot post there when an update is waiting and when it
 has installed one. Without it, these messages only go to the log. Set `AUTO_UPDATE_HOURS`
@@ -187,11 +274,12 @@ automatic game and mod updates off.
 #### What changed in the game
 
 When the server's build changes (by the automatic update or by hand), Compabot also posts the
-gameplay changes from the new "Week N Update" and hotfix posts on Steam: new or changed creature
-behaviour (like Kiwis laying eggs), taming and farming, new items and recipes, balance changes,
-missions, and anything that touches saves. Bug fixes and polish are left out. It waits until
-Steam has the notes, and remembers the last build it posted about in `data/auto_update.json`, so
-the first run after setup only records the current build.
+gameplay changes from the new "Week N Update" and hotfix posts on Steam (for Valheim, its "Patch"
+posts): new or changed creature behaviour (like Kiwis laying eggs), taming and farming, new items
+and recipes, balance changes, missions, and anything that touches saves. Bug fixes and polish are
+left out. It waits until Steam has the notes, and remembers the last build it posted about in
+`data/auto_update.json` (`data/auto_update_valheim.json` for Valheim), so the first run after
+setup only records the current build.
 
 The list comes straight from the notes: list items that mention creatures, taming, farming,
 items, recipes, resources, survival stats, missions and the like come first, then other
@@ -200,7 +288,7 @@ performance are skipped. Follow the post link for the full notes.
 
 ### Active hours
 
-Compabot keeps the server to the hours you play, in US Central time:
+Compabot keeps each game server to the hours you play, in US Central time:
 
 - At 8:00 PM, if nobody is on, it stops the server (with the usual final backup). If someone
   is on, the server is left running for the night.
@@ -222,6 +310,14 @@ Set `SERVER_START_TIME` and `SERVER_STOP_TIME` in `.env` to other 24-hour times 
 or to `off` to turn either one off. `SERVER_TIMEZONE` defaults to `America/Chicago`, which follows
 daylight saving time. Run `pip install -r requirements.txt` again after updating, since Windows
 needs the `tzdata` package for time zones. Without it Compabot runs with the schedule off and says so in `logs\compabot.log`.
+
+Every game shares these times, and each game can be taken off the schedule on its own:
+`ICARUS_ACTIVE_HOURS`, `VALHEIM_ACTIVE_HOURS`, `PALWORLD_ACTIVE_HOURS` and `ENSHROUDED_ACTIVE_HOURS`
+in `.env` take `on` or `off`. Left blank, Icarus is on and the others are off, so they are only
+started and stopped by hand until you set, for example, `ENSHROUDED_ACTIVE_HOURS=on` and restart Compabot. A game is also skipped if its scripts folder is
+not on the PC. Each game is checked separately, so with both on, both are started at 6:00 AM and
+each is stopped at 8:00 PM only if nobody is on that game. Each post names its game, for example
+`**CompaWorld** (Icarus) was shut down at 8:00 PM because nobody was online.`
 
 ## Start automatically after restarts
 
@@ -302,18 +398,30 @@ Install-CompaBotStartup.ps1  creates or removes the startup and watchdog tasks
 bot/
   features.py                quotes, favorites, /pick and /say
   storage.py                 SQLite storage for quotes and favorites
-  offline_mmo/
-    server.py                /mmo commands
-    Manage-OfflineMMO.ps1    starts, stops and backs up the OfflineMMO server
-  icarus/
-    server_control.py        /server commands and the Icarus script runner
-    Get-IcarusStatus.ps1     tells server_control.py whether the server is running
+  servers/                   what every game server shares
+    profile.py               GameProfile: what a game folder tells the shared code
+    control.py               runs a game's scripts; status, start, stop, restart, backups
+    commands.py              the /server commands every game has
+    Get-ServerStatus.ps1     tells control.py whether a server is running
+    processes.py             lists running processes, so a server that is off skips PowerShell
     monitor.py               down, crash and back-up alerts
     steam_query.py           player count from the Steam query port
-    auto_update.py           scheduled game updates
+    auto_update.py           scheduled game (and mod) updates
     patch_notes.py           gameplay changes from the Steam patch notes
-    mod_update.py            laanp mod updates
     active_hours.py          scheduled start and stop
+  offline_mmo/               /mmo commands and the script behind them
+  games/                     one folder per game; __init__.py lists them
+    icarus/
+      __init__.py            the Icarus profile
+      players.py             who is on, from the server log
+      commands.py            /server ores and /server mods
+      worlds.py              saved prospects for /server start world:
+      mods.py                laanp mod updates
+      ore_deposits.py        deep ore deposits in a prospect save
+      ore_map.py             the ore map picture
+    valheim/
+      __init__.py            the Valheim profile
+      players.py             who is on, from the server log
 tests/                       unit tests (run with the command above)
 data/, logs/, .env           created locally and ignored by Git
 ```

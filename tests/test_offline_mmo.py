@@ -98,6 +98,7 @@ class MMOCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.host.actions, ['Stop', 'Start'])
 
     async def test_a_failed_stop_does_not_start(self):
+        self.log.write_text(JOIN + LEAVE)
         self.host.fail = 'Stop'
         self.assertIn('Stop failed', await self.use('restart'))
         self.assertEqual(self.host.actions, ['Stop'])
@@ -110,7 +111,11 @@ class MMOCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_an_old_log_does_not_count(self):
         self.log.write_text(JOIN)
         os.utime(self.log, (1, 1))
-        self.assertEqual((await self.bot.mmo.status())['players'], 0)
+        self.assertIsNone((await self.bot.mmo.status())['players'])
+        self.assertIn("can't tell", await self.use('status'))
+        for name in ('stop', 'restart'):
+            self.assertIn("can't tell", await self.use(name))
+        self.assertEqual(self.host.actions, [])
 
     async def test_commands_only_exist_where_the_server_is(self):
         self.bot.mmo.windows = True
