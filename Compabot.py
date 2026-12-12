@@ -14,6 +14,7 @@ from bot.icarus.active_hours import ActiveHours, parse_time
 from bot.icarus.auto_update import AutoUpdater
 from bot.icarus.monitor import install_monitor
 from bot.icarus.server_control import DEFAULT_SCRIPTS_DIR, ServerControl, ServerError, fit, install_server_commands
+from bot.offline_mmo.server import DEFAULT_DIR as DEFAULT_MMO_DIR, MMOServer, install_mmo_commands
 from bot.storage import Store
 
 BASE = Path(__file__).resolve().parent
@@ -21,7 +22,8 @@ log = logging.getLogger('compabot')
 
 class CompaBot(commands.Bot):
     def __init__(self, guild_id=None, server_admins=(), scripts_dir=DEFAULT_SCRIPTS_DIR,
-                 update_hours=0, update_channel_id=None, alert_channel_id=None, active_hours=None):
+                 update_hours=0, update_channel_id=None, alert_channel_id=None, active_hours=None,
+                 mmo_dir=DEFAULT_MMO_DIR):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.members = True
@@ -33,6 +35,7 @@ class CompaBot(commands.Bot):
         self.greetings = {}
         self.store = None
         self.server = ServerControl(server_admins, scripts_dir)
+        self.mmo = MMOServer(server_admins, mmo_dir)
         self.update_channel_id = update_channel_id
         self.updater = AutoUpdater(self.server, self.announce, update_hours,
                                    state_file=BASE / 'data' / 'auto_update.json') if update_hours > 0 else None
@@ -47,6 +50,8 @@ class CompaBot(commands.Bot):
         self.store = Store(BASE / 'data' / 'compabot.sqlite3')
         install_features(self)
         install_server_commands(self, self.server)
+        if self.mmo.installed:
+            install_mmo_commands(self, self.mmo)
         if self.server.windows:
             self.auto_backup.start()
             if self.alert_channel_id:
@@ -150,8 +155,9 @@ class CompaBot(commands.Bot):
 
 
 def create_bot(guild_id=None, server_admins=(), scripts_dir=DEFAULT_SCRIPTS_DIR, update_hours=0, update_channel_id=None,
-               alert_channel_id=None, active_hours=None):
-    bot = CompaBot(guild_id, server_admins, scripts_dir, update_hours, update_channel_id, alert_channel_id, active_hours)
+               alert_channel_id=None, active_hours=None, mmo_dir=DEFAULT_MMO_DIR):
+    bot = CompaBot(guild_id, server_admins, scripts_dir, update_hours, update_channel_id, alert_channel_id, active_hours,
+                   mmo_dir)
 
     @bot.hybrid_command(description='Have Compabot repeat a message (Manage Messages required).')
     @commands.guild_only()
@@ -206,4 +212,5 @@ if __name__ == '__main__':
     create_bot(int(raw_guild) if raw_guild else None, [int(part) for part in raw_admins], scripts_dir,
                update_hours, int(raw_channel) if raw_channel else None,
                int(raw_alerts) if raw_alerts else None,
-               (times['SERVER_START_TIME'], times['SERVER_STOP_TIME'], zone)).run(token)
+               (times['SERVER_START_TIME'], times['SERVER_STOP_TIME'], zone),
+               os.getenv('OFFLINEMMO_DIR', '').strip() or DEFAULT_MMO_DIR).run(token)
